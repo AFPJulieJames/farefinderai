@@ -1,0 +1,52 @@
+name: Publish scheduled posts
+
+on:
+  schedule:
+    - cron: '7 14 * * *'   # every day, about 7 AM Phoenix
+  push:
+    branches: [main]
+    paths: ['_scheduled/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-scheduled
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish anything due today
+        run: python3 .github/scripts/publish.py
+
+      - name: Save to the site
+        id: save
+        run: |
+          if [ -s /tmp/published.txt ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A blog _scheduled sitemap.xml llms.txt
+            git commit -m "Publish scheduled post"
+            git push
+            echo "changed=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Tell Bing
+        if: steps.save.outputs.changed == 'yes'
+        run: |
+          sleep 120
+          python3 - <<'PY'
+          import json, urllib.request
+          key = "c809c9d1f6226aa65666f76d3451162306aa9ef4c341b4510bd8b7d638e7f297"
+          body = {"host": "farefinderai.com", "key": key,
+                  "keyLocation": f"https://farefinderai.com/{key}.txt",
+                  "urlList": open("/tmp/published.txt").read().split()}
+          req = urllib.request.Request("https://api.indexnow.org/IndexNow", json.dumps(body).encode(),
+                                       {"Content-Type": "application/json; charset=utf-8"})
+          print(urllib.request.urlopen(req).status)
+          PY
